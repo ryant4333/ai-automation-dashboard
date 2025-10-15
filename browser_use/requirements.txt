@@ -1,0 +1,22 @@
+# RSS Feed Parsing
+feedparser>=6.0.11
+
+# Azure OpenAI Integration
+openai>=1.0.0
+langchain-openai>=0.0.5
+
+# Environment Variables
+python-dotenv>=1.0.0
+
+# Data Validation
+pydantic>=2.0.0
+
+# Database (SQLite is built-in, but we might want SQLAlchemy later)
+# sqlalchemy>=2.0.0  # Uncomment if we use ORM
+
+# Browser automation (fallback option)
+browser_use>=0.1.0
+
+# Async support
+asyncio  # Built-in, but listed for clarity
+aiohttp>=3.9.0  # For async HTTP requests if needed

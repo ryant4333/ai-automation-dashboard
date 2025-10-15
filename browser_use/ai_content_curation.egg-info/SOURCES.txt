@@ -1,0 +1,8 @@
+README.md
+pyproject.toml
+Services/rss_feed_service.py
+ai_content_curation.egg-info/PKG-INFO
+ai_content_curation.egg-info/SOURCES.txt
+ai_content_curation.egg-info/dependency_links.txt
+ai_content_curation.egg-info/requires.txt
+ai_content_curation.egg-info/top_level.txt
