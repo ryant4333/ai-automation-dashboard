@@ -1,0 +1,70 @@
+[project]
+name = "backend-api"
+version = "0.1.0"
+description = "FastAPI backend for n8n integration"
+authors = [
+    {name = "Ryan Taylor"}
+]
+requires-python = ">=3.12"
+dependencies = [
+    # FastAPI and server
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+
+    # Database
+    "sqlalchemy>=2.0.0",
+    "psycopg2-binary>=2.9.0",  # PostgreSQL adapter
+    "alembic>=1.13.0",  # Database migrations
+
+    # Security
+    "python-jose[cryptography]>=3.3.0",  # JWT tokens
+    "passlib[bcrypt]>=1.7.4",  # Password hashing
+    "python-multipart>=0.0.6",  # Form data parsing
+
+    # Environment
+    "python-dotenv>=1.0.0",
+
+    # Validation
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
+
+    # CORS and middleware
+    "fastapi-cors>=0.0.6",
+
+    # HTTP client (for calling other services)
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+    "black>=23.0.0",
+    "ruff>=0.3.0",
+    "mypy>=1.0.0",
+    "httpx>=0.27.0",  # For testing
+]
+
+[tool.black]
+line-length = 100
+target-version = ['py312']
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+select = ["E", "F", "I", "N", "W"]
+ignore = []
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]

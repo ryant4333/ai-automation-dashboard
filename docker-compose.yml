@@ -1,9 +1,7 @@
-version: '3.8'
-
 services:
   # Application Database
   app-db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: app-postgres
     restart: unless-stopped
     environment:
@@ -15,7 +13,7 @@ services:
     networks:
       - app-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_USER}"]
+      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_USER} -d ${APP_DB_NAME}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -28,10 +26,12 @@ services:
     container_name: app-backend
     restart: unless-stopped
     environment:
-      NODE_ENV: ${NODE_ENV:-production}          # Environment mode (defaults to production)
+      DOCKER_ENV: "true"                         # Flag to indicate running in Docker
+      ENVIRONMENT: ${NODE_ENV:-production}       # Environment mode (defaults to production)
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@app-db:5432/${APP_DB_NAME}  # Full database connection string
       PORT: ${BACKEND_PORT:-3000}                # Backend API port (defaults to 3000)
       JWT_SECRET: ${JWT_SECRET}                  # Secret key for JWT token signing from .env
+      API_KEY: ${API_KEY}                        # API key for n8n integration from .env
       # Add any other backend env vars here
     ports:
       - "${BACKEND_PORT:-3000}:${BACKEND_PORT:-3000}"  # Map backend port from .env (defaults to 3000)
@@ -50,26 +50,42 @@ services:
       timeout: 10s
       retries: 3
 
-  # Frontend
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    container_name: app-frontend
-    restart: unless-stopped
-    environment:
-      NODE_ENV: ${NODE_ENV:-production}                    # Environment mode (defaults to production)
-      REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:3000}  # Backend API URL from .env (defaults to localhost:3000)
-      # Add any other frontend env vars here
-    ports:
-      - "${FRONTEND_PORT:-3001}:80"  # Map frontend port from .env (defaults to 3001)
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-    depends_on:
-      - backend
-    networks:
-      - app-network  # Internal network for frontend/backend communication
+  # # Frontend
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #   container_name: app-frontend
+  #   restart: unless-stopped
+  #   environment:
+  #     NODE_ENV: ${NODE_ENV:-production}                    # Environment mode (defaults to production)
+  #     REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:3000}  # Backend API URL from .env (defaults to localhost:3000)
+  #     # Add any other frontend env vars here
+  #   volumes:
+  #     - ./frontend:/app
+  #     - /app/node_modules
+  #   depends_on:
+  #     - backend
+  #   networks:
+  #     - app-network  # Internal network for frontend/backend communication
+
+  # # Nginx Reverse Proxy (Gateway for all services)
+  # nginx:
+  #   image: nginx:alpine
+  #   container_name: app-nginx
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${HTTP_PORT:-80}:80"      # HTTP port from .env (defaults to 80)
+  #     - "${HTTPS_PORT:-443}:443"   # HTTPS port from .env (defaults to 443)
+  #   volumes:
+  #     - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  #     - ./ssl:/etc/nginx/ssl:ro
+  #   depends_on:
+  #     - frontend
+  #     - backend
+  #   networks:
+  #     - app-network      # Access to frontend and backend
+  #     - shared-network   # Access to n8n
 
 volumes:
   app_db_data:

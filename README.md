@@ -5,21 +5,39 @@ This project uses two Docker Compose files to manage your application and n8n au
 ## Architecture Overview
 
 ```
-docker-compose.yml         → Your app (Frontend + Backend + Database)
-docker-compose.n8n.yml     → n8n automation (n8n + Postgres + Nginx)
-
-         ↓                           ↓
-    app-network               n8n-network
-         ↓                           ↓
-         └───── shared-network ──────┘
-              (app-n8n-network)
+                          Internet
+                             ↓
+                    Nginx (Port 80/443)
+                    /       |        \
+                   /        |         \
+              Frontend   Backend     n8n
+                   \        |         /
+                    \       |        /
+                     app-network  n8n-network
+                          \      /
+                      shared-network
+                     (app-n8n-network)
 ```
 
+**Stack Organization:**
+
+**docker-compose.yml** (Application Stack - Frequently Updated):
+- Frontend (React/Vue/etc.)
+- Backend API
+- App PostgreSQL Database
+- **Nginx** (Gateway/Reverse Proxy for ALL services)
+
+**docker-compose.n8n.yml** (Infrastructure Stack - Set and Forget):
+- n8n Workflow Engine
+- n8n PostgreSQL Database
+
 **Key Features:**
+- Nginx acts as single entry point for all traffic on ports 80/443
+- Routes: `yourdomain.com/` → frontend, `/api/` → backend, `/n8n/` → n8n
 - Frontend and Backend share `app-network` for internal communication
-- n8n services share `n8n-network` for internal communication
-- Backend and n8n both connect to `shared-network` for cross-stack communication
-- n8n can call backend APIs via `http://backend:3000`
+- n8n and postgres share `n8n-network` for internal communication
+- Backend, n8n, and Nginx connect to `shared-network` for cross-stack communication
+- n8n can call backend APIs via `http://backend:3000` (internal network)
 
 ## Setup Instructions
 
@@ -33,21 +51,26 @@ cp .env.example .env
 
 Edit `.env` and configure:
 
+**Nginx Configuration:**
+- `N8N_DOMAIN` - Your domain (e.g., example.com)
+- `HTTP_PORT` - HTTP port (default: 80)
+- `HTTPS_PORT` - HTTPS port (default: 443)
+
 **n8n Configuration:**
 - `POSTGRES_PASSWORD` - PostgreSQL password for n8n
 - `N8N_BASIC_AUTH_USER` - n8n login username
 - `N8N_BASIC_AUTH_PASSWORD` - n8n login password
-- `N8N_DOMAIN` - Your domain (e.g., n8n.example.com)
+- `N8N_PROTOCOL` - Protocol (https recommended)
 
 **App Configuration:**
 - `APP_DB_PASSWORD` - PostgreSQL password for your app
 - `JWT_SECRET` - Secret for JWT tokens
-- `BACKEND_PORT` - Backend API port (default: 3000)
-- `FRONTEND_PORT` - Frontend port (default: 3001)
+- `BACKEND_PORT` - Backend internal port (default: 3000)
+- `REACT_APP_API_URL` - API URL (e.g., https://your_domain.com/api)
 
 **IMPORTANT:** Never commit `.env` to git!
 
-### 2. SSL Certificates (for n8n)
+### 2. SSL Certificates (for Nginx)
 
 Create SSL certificates directory:
 
@@ -70,7 +93,12 @@ openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
 
 ### 3. Update Nginx Configuration
 
-Edit `nginx.conf` and replace `your_domain.com` with your actual domain (lines 13 and 28).
+Edit `nginx.conf` and replace `your_domain.com` with your actual domain (lines 22 and 37).
+
+**Important:** The new nginx.conf routes traffic to all services:
+- `https://yourdomain.com/` → Frontend
+- `https://yourdomain.com/api/` → Backend API
+- `https://yourdomain.com/n8n/` → n8n Automation Platform
 
 ### 4. Prepare Application Code
 
@@ -134,9 +162,17 @@ curl http://backend:3000/health
 
 ## Accessing Your Services
 
-- **Frontend:** http://localhost:3001
-- **Backend API:** http://localhost:3000
-- **n8n:** https://your_domain.com (or http://localhost if testing without nginx)
+**Via Nginx (Production - Recommended):**
+- **Frontend:** https://your_domain.com/
+- **Backend API:** https://your_domain.com/api/
+- **n8n:** https://your_domain.com/n8n/
+
+**Direct Access (Development/Testing):**
+- Frontend: Internal only (no port exposed)
+- Backend: Internal only (no port exposed)
+- n8n: Internal only (no port exposed)
+
+**Note:** In the new architecture, all services are accessed through Nginx on ports 80/443. Direct port access has been removed for better security and unified routing.
 
 ## How n8n Calls Your Backend
 
@@ -242,13 +278,21 @@ Then add to `.env`:
 YOUR_CUSTOM_VAR=value
 ```
 
-### Expose Backend to Internet
+### Customize Nginx Routes
 
-If you want the backend accessible publicly (not just via n8n), you can:
+The backend is already exposed via Nginx at `/api/`. To add more routes:
 
-1. Add backend to nginx proxy
-2. Add backend routes to `nginx.conf`
-3. Configure CORS in your backend
+1. Edit `nginx.conf`
+2. Add new location blocks under the HTTPS server section
+3. Restart Nginx: `docker-compose restart nginx`
+
+Example - add a new route for a monitoring dashboard:
+```nginx
+location /monitoring/ {
+    proxy_pass http://monitoring-service:9090/;
+    # ... proxy headers
+}
+```
 
 ### Use Different Databases
 
@@ -258,22 +302,22 @@ Replace `app-db` service with MySQL, MongoDB, etc. Just update the `DATABASE_URL
 
 ### Backend Not Reachable from n8n
 
-Check that both services are on the shared network:
+Check that services are on the shared network:
 ```bash
 docker network inspect app-n8n-network
 ```
 
-Should show both `n8n` and `backend` containers.
+Should show `n8n`, `backend`, and `nginx` containers.
 
 ### Port Conflicts
 
-If ports 80/443/3000/3001 are in use, change them in `.env`:
+If ports 80/443 are in use, change them in `.env`:
 ```bash
-BACKEND_PORT=4000
-FRONTEND_PORT=4001
 HTTP_PORT=8080
 HTTPS_PORT=8443
 ```
+
+**Note:** BACKEND_PORT is only for internal container communication, not exposed externally.
 
 ### Database Connection Issues
 
@@ -289,9 +333,11 @@ docker-compose logs app-db
 
 ### Frontend Can't Reach Backend
 
-Make sure `REACT_APP_API_URL` in `.env` matches your setup:
-- Development: `http://localhost:3000`
-- Production: `https://api.your_domain.com`
+Make sure `REACT_APP_API_URL` in `.env` matches your Nginx configuration:
+- Production: `https://your_domain.com/api`
+- If using a subdomain: `https://api.your_domain.com`
+
+The frontend should make API calls to the Nginx-proxied endpoint, not directly to the backend container.
 
 ## File Structure
 

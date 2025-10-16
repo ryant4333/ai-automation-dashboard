@@ -2,32 +2,19 @@
 RSS Feed Service for Content Curation System
 
 This service handles fetching and parsing RSS feeds from various sources.
-Currently supports: Hugging Face Daily Papers
+Returns ContentArticle objects (unsaved) for the caller to persist.
 """
 
-import hashlib
-from dataclasses import dataclass
+import logging
 from datetime import datetime
 from typing import Dict, List, Optional
 
 import feedparser
 
+from app.models.content_articles import ContentArticle
 
-@dataclass
-class Article:
-    """Data structure for a parsed article"""
-
-    url: str
-    title: str
-    source: str
-    published_date: datetime
-    abstract: str
-    authors: Optional[str] = None
-    guid: Optional[str] = None
-
-    def generate_id(self) -> str:
-        """Generate a unique ID based on URL"""
-        return hashlib.md5(self.url.encode()).hexdigest()
+# Configure logging
+logger = logging.getLogger(__name__)
 
 
 class RSSFeedService:
@@ -42,6 +29,7 @@ class RSSFeedService:
     }
 
     def __init__(self):
+        """Initialize RSS Feed Service."""
         self.feeds = self.FEEDS.copy()
 
     def add_feed(self, name: str, url: str):
@@ -67,7 +55,7 @@ class RSSFeedService:
             )
 
         url = self.feeds[feed_name]
-        print(f"Fetching feed: {feed_name} from {url}")
+        logger.info(f"Fetching feed: {feed_name} from {url}")
 
         # Add User-Agent header to avoid 403 errors
         feed = feedparser.parse(
@@ -76,20 +64,22 @@ class RSSFeedService:
         )
 
         if feed.bozo:  # bozo=True means there was an error parsing
-            print(f"Warning: Feed parsing error: {feed.bozo_exception}")
+            logger.warning(f"Feed parsing error for {feed_name}: {feed.bozo_exception}")
 
         return feed
 
-    def parse_articles(self, feed: feedparser.FeedParserDict, source_name: str) -> List[Article]:
+    def parse_articles(
+        self, feed: feedparser.FeedParserDict, source_name: str
+    ) -> List[ContentArticle]:
         """
-        Parse feed entries into Article objects
+        Parse feed entries into ContentArticle objects (unsaved).
 
         Args:
             feed: Parsed feed from feedparser
             source_name: Name of the source (for tracking)
 
         Returns:
-            List of Article objects
+            List of ContentArticle objects (not yet saved to database)
         """
         articles = []
 
@@ -104,13 +94,13 @@ class RSSFeedService:
                 else:
                     pub_date = datetime.now()
 
-                # Extract fields
-                article = Article(
+                # Create ContentArticle object (unsaved)
+                article = ContentArticle(
                     url=entry.link,
                     title=entry.title,
                     source=source_name,
                     published_date=pub_date,
-                    abstract=entry.get("description", entry.get("summary", "")),
+                    description=entry.get("description", entry.get("summary", "")),
                     authors=entry.get("author", None),
                     guid=entry.get("id", entry.link),
                 )
@@ -118,33 +108,33 @@ class RSSFeedService:
                 articles.append(article)
 
             except Exception as e:
-                print(f"Error parsing entry: {e}")
-                print(f"Entry data: {entry}")
+                logger.error(f"Error parsing entry: {e}")
+                logger.debug(f"Entry data: {entry}")
                 continue
 
         return articles
 
-    def fetch_articles(self, feed_name: str) -> List[Article]:
+    def fetch_articles(self, feed_name: str) -> List[ContentArticle]:
         """
-        Convenience method: Fetch and parse articles in one call
+        Convenience method: Fetch and parse articles in one call.
 
         Args:
             feed_name: Name of the feed
 
         Returns:
-            List of Article objects
+            List of ContentArticle objects (unsaved)
         """
         feed = self.fetch_feed(feed_name)
         articles = self.parse_articles(feed, feed_name)
-        print(f"Fetched {len(articles)} articles from {feed_name}")
+        logger.info(f"Fetched {len(articles)} articles from {feed_name}")
         return articles
 
-    def fetch_all_feeds(self) -> Dict[str, List[Article]]:
+    def fetch_all_feeds(self) -> Dict[str, List[ContentArticle]]:
         """
-        Fetch articles from all configured feeds
+        Fetch articles from all configured feeds.
 
         Returns:
-            Dictionary mapping feed name to list of articles
+            Dictionary mapping feed name to list of ContentArticle objects (unsaved)
         """
         all_articles = {}
 
@@ -153,29 +143,7 @@ class RSSFeedService:
                 articles = self.fetch_articles(feed_name)
                 all_articles[feed_name] = articles
             except Exception as e:
-                print(f"Error fetching feed {feed_name}: {e}")
+                logger.error(f"Error fetching feed {feed_name}: {e}")
                 all_articles[feed_name] = []
 
         return all_articles
-
-
-if __name__ == "__main__":
-    # Test the RSS feed service
-    print("Testing RSS Feed Service")
-    print("=" * 50)
-
-    service = RSSFeedService()
-    # articles = service.fetch_articles("huggingface_daily")
-    articles = service.fetch_all_feeds()
-
-    print(f"\nTotal articles fetched: {len(articles)}")
-    print("\nSample articles (first 3):")
-    print("-" * 50)
-
-    for i, article in enumerate(articles[:3], 1):
-        print(f"\n{i}. {article.title}")
-        print(f"   URL: {article.url}")
-        print(f"   Published: {article.published_date}")
-        print(f"   Authors: {article.authors}")
-        print(f"   Abstract: {article.abstract[:150]}...")
-        print(f"   ID: {article.generate_id()}")
